@@ -1,6 +1,10 @@
-# xara
+# Xarantine
 
-a VARA-compatible modem for linux, macOS and Windows, with apps for
+Xarantine is a fork of [NR5P/xara](https://github.com/NR5P/xara), which continues
+x0rro's xara. The program is still called `xara`. This fork's automatic builds cover
+Linux and Windows only. Get them from the Actions tab: "Linux build" and "Windows build".
+
+xara is a VARA-compatible modem for linux, macOS and Windows, with apps for
 iPhone/iPad and Android.
 tested against VARA HF 4.9.0 and FM 4.4.0.
 
@@ -38,7 +42,7 @@ install deps:
 
 then install from here:
 
-    cargo install --locked --git https://github.com/x0rro/xara xara
+    cargo install --locked --git https://github.com/avantol/Xarantine xara
 
 alternatively for a local setup you can do:
 
