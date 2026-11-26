@@ -1,5 +1,7 @@
 # Xarantine
 
+<img src="assets/xarantine.svg" alt="Xarantine icon" width="160">
+
 Xarantine is a fork of [NR5P/xara](https://github.com/NR5P/xara), which continues
 x0rro's xara. The program is still called `xara`. This fork's automatic builds cover
 Linux and Windows only. Get them from the Actions tab: "Linux build" and "Windows build".
