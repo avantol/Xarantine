@@ -1,0 +1,42 @@
+name: Linux build
+
+# Builds the xara and xara-monitor commands and the Linux app (xara-app) on a GitHub
+# Ubuntu machine, x86_64, and keeps them as a downloadable tar on the run's page.
+# The Linux counterpart of windows.yml; same triggers.
+# Start it from the Actions tab ("Run workflow") or with: gh workflow run linux.yml
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpulse-dev libasound2-dev
+      - run: rustup toolchain install stable --profile minimal
+      - name: build the xara commands
+        run: cargo +stable build --locked --release -p xara
+      - name: build the Linux app
+        run: cargo +stable build --locked --release --manifest-path linux/Cargo.toml
+      - name: package
+        run: |
+          out=xara-linux-x86_64
+          mkdir -p "$out"
+          cp target/release/xara target/release/xara-monitor "$out"/
+          cp linux/target/release/xara-app "$out"/
+          cp README.md "$out"/
+          cp linux/README.md "$out"/README-linux-app.md
+          tar -cJf "$out.tar.xz" "$out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xara-linux-x86_64
+          path: xara-linux-x86_64.tar.xz
+          if-no-files-found: error
