@@ -54,6 +54,7 @@ fn ico(sizes: &[u32]) -> Vec<u8> {
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=src/icon.rs");
+    println!("cargo::rerun-if-changed=../assets/xarantine-256.rgba");
     println!("cargo::rerun-if-changed=xara.rc");
     let out = std::env::var("OUT_DIR").unwrap();
     let path = Path::new(&out).join("xara.ico");

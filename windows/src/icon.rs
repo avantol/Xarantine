@@ -1,34 +1,84 @@
-// The app icon, drawn rather than shipped as a file: a blue disc with a mast and radio waves.
+// The app icon: the Xarantine mug (assets/xarantine.svg), stored as 256 x 256 RGBA pixels
+// in assets/xarantine-256.rgba (made by scripts/icon_rgba.py) and scaled here to each size.
 // Shared by the window and tray icons (main.rs) and the .exe icon (build.rs includes it).
+
+const MASTER: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/xarantine-256.rgba"));
+const MASTER_SIZE: u32 = 256;
+const _: () = assert!(MASTER.len() == (MASTER_SIZE * MASTER_SIZE * 4) as usize);
+
+// chosen: brightness of the grey (off) icon, as a share of the picture's own brightness
+const OFF_DIM: f32 = 0.8;
 
 /// RGBA pixels of the icon at `size` x `size`, dimmed (grey) when `on` is false.
 pub fn icon_rgba(size: u32, on: bool) -> Vec<u8> {
-    let s = size as f32;
-    let mut px = vec![0u8; (size * size * 4) as usize];
-    let bg = if on { [31.0, 111.0, 235.0] } else { [120.0, 120.0, 120.0] };
-    let (cx, cy) = (s / 2.0, s * 0.62);
+    let scale = MASTER_SIZE as f32 / size as f32;
+    let mut px = Vec::with_capacity((size * size * 4) as usize);
     for y in 0..size {
+        let (y0, y1) = (y as f32 * scale, (y + 1) as f32 * scale);
         for x in 0..size {
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let d = ((fx - s / 2.0).powi(2) + (fy - s / 2.0).powi(2)).sqrt();
-            let disc = (s / 2.0 - d).clamp(0.0, 1.0);
-            if disc == 0.0 {
-                continue;
+            let (x0, x1) = (x as f32 * scale, (x + 1) as f32 * scale);
+            // average of the stored pixels this pixel covers, each by the part of it covered;
+            // colours weighted by their alpha, so transparent corners don't darken the edge
+            let (mut rgb, mut alpha, mut area) = ([0.0f32; 3], 0.0f32, 0.0f32);
+            for my in y0.floor() as u32..(y1.ceil() as u32).min(MASTER_SIZE) {
+                let wy = y1.min(my as f32 + 1.0) - y0.max(my as f32);
+                for mx in x0.floor() as u32..(x1.ceil() as u32).min(MASTER_SIZE) {
+                    let w = wy * (x1.min(mx as f32 + 1.0) - x0.max(mx as f32));
+                    let i = ((my * MASTER_SIZE + mx) * 4) as usize;
+                    let a = MASTER[i + 3] as f32 * w;
+                    for c in 0..3 {
+                        rgb[c] += MASTER[i + c] as f32 * a;
+                    }
+                    alpha += a;
+                    area += w;
+                }
             }
-            // White: the mast, its tip, and two wave arcs above it.
-            let r = ((fx - cx).powi(2) + (fy - cy).powi(2)).sqrt();
-            let above = fy < cy - s * 0.02 && (fx - cx).abs() < (cy - fy) * 1.1;
-            let ring = |radius: f32| (s * 0.045 - (r - radius).abs()).clamp(0.0, 1.0);
-            let waves = if above { ring(s * 0.2).max(ring(s * 0.34)) } else { 0.0 };
-            let tip = (s * 0.075 - r).clamp(0.0, 1.0);
-            let mast = if fy > cy && fy < s * 0.86 { (s * 0.04 - (fx - cx).abs()).clamp(0.0, 1.0) } else { 0.0 };
-            let w = waves.max(tip).max(mast);
-            let i = ((y * size + x) * 4) as usize;
-            for c in 0..3 {
-                px[i + c] = (bg[c] * (1.0 - w) + 255.0 * w) as u8;
+            if alpha > 0.0 {
+                for c in &mut rgb {
+                    *c /= alpha;
+                }
             }
-            px[i + 3] = (disc * 255.0) as u8;
+            if !on {
+                let grey = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) * OFF_DIM;
+                rgb = [grey; 3];
+            }
+            let a = if area > 0.0 { alpha / area } else { 0.0 };
+            px.extend([rgb[0].round() as u8, rgb[1].round() as u8, rgb[2].round() as u8, a.round() as u8]);
         }
     }
     px
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use super::icon_rgba;
+
+    #[test]
+    fn every_size_has_its_pixels_and_clear_corners() {
+        for size in [16, 24, 32, 48, 64, 128, 256] {
+            for on in [true, false] {
+                let px = icon_rgba(size, on);
+                assert_eq!(px.len(), (size * size * 4) as usize);
+                assert_eq!(px[3], 0, "top-left corner is transparent at {size}");
+            }
+        }
+    }
+
+    #[test]
+    fn full_size_is_the_stored_picture() {
+        // colour is compared only where the pixel shows: a transparent pixel's colour is 0 here
+        let px = icon_rgba(256, true);
+        for (got, want) in px.chunks(4).zip(super::MASTER.chunks(4)) {
+            assert_eq!(got[3], want[3]);
+            if want[3] > 0 {
+                assert_eq!(&got[..3], &want[..3]);
+            }
+        }
+    }
+
+    #[test]
+    fn off_is_grey() {
+        let px = icon_rgba(32, false);
+        assert!(px.chunks(4).all(|p| p[0] == p[1] && p[1] == p[2]));
+    }
 }

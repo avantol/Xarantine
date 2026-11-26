@@ -35,7 +35,11 @@ pub fn install() {
     let Some(text) = entry("") else { return };
     let apps = data_home().join("applications");
     let file = apps.join(format!("{APP_ID}.desktop"));
-    if std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
+    // the icons are written again when the picture changed too (e.g. xara's blue mast icon
+    // to the Xarantine mug) even if the entry itself did not: the 64 px one stands for all
+    let icon64 = data_home().join(format!("icons/hicolor/64x64/apps/{APP_ID}.png"));
+    let icons_current = std::fs::read(&icon64).is_ok_and(|b| b == png(64, &crate::icon::icon_rgba(64, true)));
+    if icons_current && std::fs::read_to_string(&file).is_ok_and(|t| t == text) {
         return;
     }
     for size in [16u32, 32, 48, 64, 128, 256] {
