@@ -398,6 +398,79 @@ fn a_host_tune_stops_when_the_host_goes() {
     assert!(lab.run_until(2.0, |l| !l.tnc[0].keyed()));
 }
 
+// TXHOLD ON / OFF (Xarantine only): while a client program holds the modem, nothing is
+// started and nothing is played.
+
+#[test]
+fn txhold_refuses_every_command_that_starts_a_transmission() {
+    let (mut lab, mut c) = solo();
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD ON\r", 1), ["OK"]);
+    assert!(lab.tnc[0].held());
+    for start in [&b"CONNECT N0CALL N1CALL\r"[..], b"CQFRAME N0CALL 2300\r", b"TUNE -10\r"] {
+        assert_eq!(ask(&mut lab, &mut c, start, 1), ["WRONG"], "{:?}", String::from_utf8_lossy(start));
+    }
+    assert!(!lab.tnc[0].station().tuning() && !lab.tnc[0].station().ptt());
+    assert!(!c.saw("PTT ON"));
+    assert_eq!(ask(&mut lab, &mut c, b"TUNE OFF\r", 1), ["OK"]);
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD ON\r", 1), ["OK"]);
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD OFF\r", 1), ["OK"]);
+    assert!(!lab.tnc[0].held());
+    assert_eq!(ask(&mut lab, &mut c, b"TUNE -10\r", 1), ["OK"]);
+    assert!(lab.tnc[0].station().tuning() && c.saw("PTT ON"));
+}
+
+#[test]
+fn txhold_ends_a_running_tune_and_reports_ptt_off_once() {
+    let (mut lab, mut c) = solo();
+    assert_eq!(ask(&mut lab, &mut c, b"TUNE -10\r", 1), ["OK"]);
+    assert!(lab.tnc[0].station().tuning() && c.saw("PTT ON"));
+    let start = c.len();
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD ON\r", 1), ["OK"]);
+    assert!(!lab.tnc[0].station().tuning() && !lab.tnc[0].keyed());
+    lab.run_until(1.0, |_| false);
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD OFF\r", 1), ["OK"]);
+    lab.settle();
+    let ptt: Vec<String> = c.since(start).into_iter().filter(|l| l.starts_with("PTT")).collect();
+    assert_eq!(ptt, ["PTT OFF"]);
+}
+
+#[test]
+fn txhold_keeps_an_answer_to_a_caller_unplayed_and_untold() {
+    // B listens and is held: the commands that start a transmission are refused, but an
+    // answer to a caller begins inside the modem. It must not be played and B's client must
+    // not be told PTT ON, so A never gets its link.
+    let mut lab = Lab::new(2);
+    let (mut a, mut b) = (lab.attach(0), lab.attach(1));
+    lab.settle();
+    for c in ["MYCALL N0CALL", "BW2300", "CHAT OFF", "COMPRESSION OFF", "RETRIES 1"] {
+        a.send(c);
+    }
+    for c in ["MYCALL N1CALL", "BW2300", "CHAT OFF", "LISTEN ON", "TXHOLD ON"] {
+        b.send(c);
+    }
+    lab.settle();
+    let start = b.len();
+    a.send("CONNECT N0CALL N1CALL");
+    let al = a.lines.clone();
+    assert!(
+        lab.run_until(60.0, |_| al.lock().unwrap().iter().any(|l| l == "DISCONNECTED")),
+        "A: {:?}\nB: {:?}",
+        a.since(0),
+        b.since(0)
+    );
+    assert!(!a.saw("CONNECTED N0CALL N1CALL 2300"));
+    assert!(!b.since(start).iter().any(|l| l == "PTT ON"), "{:?}", b.since(start));
+    assert!(!lab.tnc[1].keyed());
+}
+
+#[test]
+fn txhold_goes_when_the_client_goes() {
+    let (mut lab, mut c) = solo();
+    assert_eq!(ask(&mut lab, &mut c, b"TXHOLD ON\r", 1), ["OK"]);
+    c.close();
+    assert!(lab.run_until(2.0, |l| !l.tnc[0].held()));
+}
+
 #[test]
 fn tune_while_calling_only_sets_the_drive() {
     let (mut lab, mut c) = solo();

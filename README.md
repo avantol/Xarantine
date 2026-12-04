@@ -238,6 +238,28 @@ summary of settings:
     --ptt-tail-ms N             PTT held for N ms after xmit (default: 100)
     --ptt-max-s N               release PTT after N sec max (1-120, default: 30)
 
+## holding the modem (TXHOLD)
+
+this fork adds one command that VARA does not have, for a station where several
+programs share one radio. the program on the command port sends
+
+    TXHOLD ON
+    TXHOLD OFF
+
+and gets `OK` to each. while held, xara starts no transmission and plays nothing:
+
+ - `CONNECT`, `CQFRAME` and `TUNE` with a level are answered `WRONG`
+ - xara's own tune button is refused, and KISS frames are dropped
+ - a tune, call or link that is running when `TXHOLD ON` arrives is ended at once,
+   and the client is told `PTT OFF` if it had been told `PTT ON`
+ - anything that begins inside the modem all the same (an answer to a caller) is
+   not played and not reported as `PTT ON`
+ - xara's own PTT (rts, dtr, rigctld) does not key
+
+the listen setting is not changed, so the client sends `LISTEN OFF` and `LISTEN ON`
+beside it as it needs. the hold ends with `TXHOLD OFF` or when the command
+connection closes. VARA answers `WRONG` to the command.
+
 ## (tr)uSDX
 
 the (tr)uSDX can send and receive its audio as data on its USB serial (CAT)

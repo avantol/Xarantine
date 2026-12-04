@@ -213,6 +213,37 @@ fn ui_tune_refused_during_a_call() {
 }
 
 #[test]
+fn ui_tune_is_ended_and_then_refused_by_a_hold() {
+    let mut lab = Lab::new(1);
+    let f = feeds(&mut lab);
+    let mut a = lab.attach(0);
+    lab.settle();
+    // xara's own tune button is on when the client program holds the modem (TXHOLD ON)
+    f[0].control(Control::Tune(true));
+    lab.run_until(0.5, |_| false);
+    assert!(f[0].peek().tuning && f[0].peek().ptt);
+    a.send("TXHOLD ON");
+    lab.run_until(0.5, |_| false);
+    f[0].take();
+    lab.run_until(0.5, |_| false);
+    let s = f[0].take();
+    assert!(!s.tuning && !s.ptt);
+    assert_eq!(s.tx.rms_dbfs(), METER_FLOOR_DB);
+    // and the button is refused for as long as the hold lasts
+    f[0].control(Control::Tune(true));
+    lab.run_until(0.2, |_| false);
+    assert!(!f[0].peek().tuning);
+    let c = controls(&f[0]);
+    assert!(c.contains(&("hold on (by the client program)".into(), true)), "{c:?}");
+    assert_eq!(c.last(), Some(&("tune on".into(), false)));
+    a.send("TXHOLD OFF");
+    lab.run_until(0.2, |_| false);
+    f[0].control(Control::Tune(true));
+    lab.run_until(0.5, |_| false);
+    assert!(f[0].peek().tuning && f[0].peek().ptt);
+}
+
+#[test]
 fn fm_ui_tune() {
     use xara::station::fm::Station;
     let cfg = xara_arq::fm::Config::new(FmBandwidth::Narrow, "XX0A");

@@ -39,6 +39,14 @@ pub struct Tnc<M: Modem> {
     echo: bool,
     keyed: bool,
     forced_off: bool,
+    /// TXHOLD ON: the client program holds the modem. Nothing is started and nothing is
+    /// played until TXHOLD OFF, or until the client's command connection goes.
+    held: bool,
+    /// A transmission that ran into a hold, or began under one, stays unplayed and untold
+    /// to its own end, also when the hold is lifted before that end.
+    hushed: bool,
+    /// What the client program was last told about PTT.
+    ptt_told: bool,
     alive_at: Time,
     registered_at: Option<Time>,
     deferred_mycall: Option<Result<Vec<String>, Invalid>>,
@@ -100,6 +108,9 @@ impl<M: Modem> Tnc<M> {
             echo: false,
             keyed: false,
             forced_off: false,
+            held: false,
+            hushed: false,
+            ptt_told: false,
             registered_at: None,
             deferred_mycall: None,
             saved_retries: 0,
@@ -122,8 +133,54 @@ impl<M: Modem> Tnc<M> {
         &self.host
     }
 
+    /// Whether the radio is to be keyed: false under a hold, so xara's own PTT does not key.
     pub fn keyed(&self) -> bool {
-        self.keyed
+        self.keyed && !self.silent()
+    }
+
+    /// Whether a client program holds the modem (TXHOLD ON).
+    pub fn held(&self) -> bool {
+        self.held
+    }
+
+    fn silent(&self) -> bool {
+        self.held || self.hushed
+    }
+
+    /// Tells the client program PTT ON or PTT OFF when what it should know has changed.
+    fn tell_ptt(&mut self) {
+        let want = self.keyed && !self.forced_off && !self.silent();
+        if want != self.ptt_told {
+            self.ptt_told = want;
+            self.say(Response::Ptt(want));
+        }
+    }
+
+    /// TXHOLD ON / OFF. ON ends whatever is running (a tune from any side, a call, a link)
+    /// and from then on nothing is started and nothing is played; the client program is told
+    /// PTT OFF at once if it had been told PTT ON. OFF lifts it. The listen setting is not
+    /// touched: the client sends its own LISTEN OFF and LISTEN ON beside this.
+    fn set_hold(&mut self, on: bool) {
+        if on == self.held {
+            return;
+        }
+        if on {
+            self.stop_tune();
+            if !self.idle() || self.station.ptt() {
+                self.station.abort();
+            }
+            self.held = true;
+            self.hushed = self.keyed || self.station.ptt();
+        } else {
+            self.held = false;
+            if !self.keyed && !self.station.ptt() {
+                self.hushed = false;
+            }
+        }
+        self.tell_ptt();
+        let what = format!("hold {} (by the client program)", if on { "on" } else { "off" });
+        self.echo(&format!("  {what}"));
+        self.emit(|| Event::Control { what, ok: true });
     }
 
     pub fn set_echo(&mut self, on: bool) {
@@ -144,12 +201,8 @@ impl<M: Modem> Tnc<M> {
     }
 
     pub fn force_ptt_off(&mut self, off: bool) {
-        if off != self.forced_off {
-            self.forced_off = off;
-            if self.keyed {
-                self.say(Response::Ptt(!off));
-            }
-        }
+        self.forced_off = off;
+        self.tell_ptt();
     }
 
     pub fn kiss(&self) -> Option<&KissServer> {
@@ -173,6 +226,10 @@ impl<M: Modem> Tnc<M> {
             }
             for (cmd, data) in k.input.try_iter().take(KISS_FRAMES_PER_CALL) {
                 let Some(cmd) = kiss::Command::from_byte(cmd) else { continue };
+                if self.held {
+                    self.trace("KISS frame dropped: the modem is held (TXHOLD)");
+                    continue;
+                }
                 if !self.station.kiss(cmd, data) {
                     self.trace("Exceeded KISS buffer");
                 }
@@ -204,6 +261,12 @@ impl<M: Modem> Tnc<M> {
     pub fn process(&mut self, input: &[f64], output: &mut [f64]) {
         self.service();
         self.station.process(input, output);
+        // TXHOLD: whatever the modem made in this block, none of it is played. The commands
+        // that start a transmission are refused under a hold; this covers every other way
+        // a transmission can begin (an answer to a caller, a digipeated frame).
+        if self.held || self.hushed {
+            output.fill(0.0);
+        }
         let now = self.station.now();
         if now >= self.alive_at {
             self.alive_at += ALIVE_EVERY;
@@ -232,7 +295,7 @@ impl<M: Modem> Tnc<M> {
     }
 
     fn log_levels(&mut self, input: &[f64], output: &[f64], now: Time) {
-        let keyed = self.keyed && !self.forced_off;
+        let keyed = self.keyed && !self.forced_off && !self.silent();
         let Some(l) = self.levels.as_mut() else { return };
         l.feed(input, output, keyed);
         if now - l.since >= SECOND {
@@ -254,7 +317,8 @@ impl<M: Modem> Tnc<M> {
     }
 
     fn start_tune(&mut self, by: Tuner) -> bool {
-        let ok = self.station.tune(true);
+        // TXHOLD: no tune from either side, the client's TUNE command or xara's own button
+        let ok = !self.held && self.station.tune(true);
         if ok {
             self.tune = Some((by, self.station.now() + by.limit()));
         }
@@ -324,7 +388,7 @@ impl<M: Modem> Tnc<M> {
     fn publish(&self, input: &[f64], output: &[f64]) {
         let Some(t) = &self.telemetry else { return };
         let link = self.station.link();
-        let (now, ptt, busy) = (self.station.now(), self.keyed && !self.forced_off, self.busy);
+        let (now, ptt, busy) = (self.station.now(), self.keyed && !self.forced_off && !self.silent(), self.busy);
         let (tuning, drive_db) = (self.station.tuning(), self.station.options().drive_db);
         let tune_left = self.tune.map_or(0.0, |(_, u)| secs(u.saturating_sub(now)));
         let cfg = self.station.config();
@@ -419,6 +483,9 @@ impl<M: Modem> Tnc<M> {
         if self.tuned_by(Tuner::Host) {
             self.stop_tune();
         }
+        // TXHOLD: the hold belongs to the client program; when its connection goes, so does
+        // the hold, or a modem whose client stopped would stay silent for good
+        self.set_hold(false);
         self.station.set_listen(false);
         self.station.drop_link();
         self.set_chat(false);
@@ -427,9 +494,17 @@ impl<M: Modem> Tnc<M> {
     fn command(&mut self, c: Command) {
         let idle = self.idle();
         let ok = match c {
-            Command::Connect { mycall, remote } => !self.station.ptt() && self.station.connect(&mycall, &remote, &[]),
+            Command::TxHold(on) => {
+                self.set_hold(on);
+                true
+            }
+            // TXHOLD: the three commands below that start a transmission are refused under a hold
+            Command::Connect { mycall, remote } => {
+                !self.held && !self.station.ptt() && self.station.connect(&mycall, &remote, &[])
+            }
             Command::ConnectVia { mycall, remote, vias } => {
                 M::VIAS
+                    && !self.held
                     && !self.station.ptt()
                     && !vias.contains(&mycall)
                     && self.station.connect(&mycall, &remote, &vias)
@@ -447,7 +522,7 @@ impl<M: Modem> Tnc<M> {
                 self.say(Response::Wrong);
                 true
             }
-            Command::CqFrame { call, bw } => idle && self.station.cq_frame(&call, bw.as_deref()),
+            Command::CqFrame { call, bw } => !self.held && idle && self.station.cq_frame(&call, bw.as_deref()),
             Command::Disconnect => {
                 self.station.disconnect();
                 true
@@ -511,6 +586,8 @@ impl<M: Modem> Tnc<M> {
                 self.stop_tune();
                 true
             }
+            // TXHOLD: refused like the other commands that start a transmission
+            Command::Tune(_) if self.held => false,
             Command::Tune(d) => {
                 self.say(Response::Ok);
                 self.host_tune(d);
@@ -548,9 +625,13 @@ impl<M: Modem> Tnc<M> {
                 Report::Trace(t) => self.trace(&t),
                 Report::Ptt(on) => {
                     self.keyed = on;
-                    if !self.forced_off {
-                        self.say(Response::Ptt(on))
+                    if on && self.held {
+                        // began under a hold: unplayed and untold to its end
+                        self.hushed = true;
+                    } else if !on {
+                        self.hushed = false;
                     }
+                    self.tell_ptt();
                 }
                 Report::Busy(on) => {
                     if on != self.busy {

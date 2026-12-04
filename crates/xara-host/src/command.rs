@@ -49,6 +49,10 @@ pub enum Command {
     DriveLevel(Drive),
     CleanTxBuffer,
     Version,
+    /// Xarantine only, not a VARA command: `TXHOLD ON` / `TXHOLD OFF`. While held the modem
+    /// starts no transmission and plays nothing. Sent by a program that shares the radio
+    /// between several programs (WM8Q's Arbiter) through its place on the command connection.
+    TxHold(bool),
 }
 
 pub fn fix_suffix(t: &str) -> String {
@@ -160,6 +164,8 @@ fn exact(line: &str) -> Option<Command> {
         "BW500" => Bw(self::Bw::Hz500),
         "CLEANTXBUFFER" => CleanTxBuffer,
         "VERSION" => Version,
+        "TXHOLD ON" => TxHold(true),
+        "TXHOLD OFF" => TxHold(false),
         _ => return None,
     })
 }

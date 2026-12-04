@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Xarantine: new command `TXHOLD ON` / `TXHOLD OFF` on the command port, not a
+  VARA command. While held, xara starts no transmission and plays nothing: the
+  commands that start one are answered `WRONG`, xara's own tune button is
+  refused, whatever runs is ended at once, and anything that begins inside the
+  modem all the same is neither played nor reported as `PTT ON`. For a station
+  where several programs share one radio (WM8Q, 4 Dec 2026: a modem's own tune
+  tone went out on top of another program's transmission). See the README
 - Windows and Mac/iPhone audio: a loop turn that runs long (decoding a big
   frame) no longer cuts the audio still coming in. Playback runs dry for it,
   and that used to be made up by dropping captured audio, which mostly lost
