@@ -528,8 +528,9 @@ fn run(
         None => format!("{} Hz", a.bw.hz()),
     };
     xara_host::log::line(format_args!(
-        "xara {}: {} {mode}, cmd {} data {}, {} -> {}",
+        "xara {} ({}): {} {mode}, cmd {} data {}, {} -> {}",
         env!("CARGO_PKG_VERSION"),
+        crate::FORK,
         a.call,
         host.cmd_addr,
         host.data_addr,

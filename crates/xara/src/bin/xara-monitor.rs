@@ -250,8 +250,9 @@ fn pipe(
 fn run(a: Args, stop: &Arc<AtomicBool>) -> std::io::Result<()> {
     let m = Monitor::new(a.bw, &a.mon);
     eprintln!(
-        "xara-monitor {}: {} Hz, {} configured calls, {} names, blind {}",
+        "xara-monitor {} ({}): {} Hz, {} configured calls, {} names, blind {}",
         env!("CARGO_PKG_VERSION"),
+        xara::FORK,
         a.bw.hz(),
         a.mon.calls.len(),
         a.mon.names.len(),

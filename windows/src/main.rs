@@ -415,7 +415,7 @@ impl App {
                         ui.ctx().copy_text(s.command_line());
                     }
                 });
-                ui.label(format!("Version: xara {}", xara_ffi_version()));
+                ui.label(format!("Version: xara {} ({})", xara_ffi_version(), xara::FORK));
             });
         });
 

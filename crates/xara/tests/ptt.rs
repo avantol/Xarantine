@@ -556,7 +556,7 @@ fn help_and_version_exit_cleanly() {
         assert!(out.starts_with(&format!("usage: {name} ")));
         let (c, out, _) = run(bin, &["--version"]);
         assert_eq!(c, 0);
-        assert_eq!(out.trim(), format!("{name} {}", env!("CARGO_PKG_VERSION")));
+        assert_eq!(out.trim(), format!("{name} {} ({})", env!("CARGO_PKG_VERSION"), xara::FORK));
     }
 }
 

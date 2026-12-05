@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Xarantine: `--version`, the first log line and the apps' Version line now
+  name the Xarantine release beside the version, for example
+  `xara 0.1.2 (Xarantine 3)`. Xarantine 2 and the builds after it all said
+  0.1.2, so a station could not tell which build was running
 - Xarantine: new command `TXHOLD ON` / `TXHOLD OFF` on the command port, not a
   VARA command. While held, xara starts no transmission and plays nothing: the
   commands that start one are answered `WRONG`, xara's own tune button is

@@ -19,6 +19,12 @@ pub mod wav;
 #[cfg(windows)]
 pub mod winserial;
 
+/// The Xarantine release this build belongs to. Every Xarantine build so far says version
+/// 0.1.2, so `--version`, the first log line and the apps' Version line show this beside it;
+/// before Xarantine 3 a station could not tell which build was running. Raised by hand with
+/// each numbered release (tag `xarantine-N`).
+pub const FORK: &str = "Xarantine 3";
+
 pub const DEFAULT_ADDR: &str = "127.0.0.1";
 pub const HF_SPAN_HZ: u32 = 3000;
 pub const FM_SPAN_HZ: u32 = 6000;
